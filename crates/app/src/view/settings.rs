@@ -2923,6 +2923,14 @@ fn pill(cx: &Cx) -> Vec<N> {
         ));
         hiding.push(setting(t!("Có tin mới thì hiện trong", "Show new alerts for"), t!("Rồi pill tự thu vào mép", "Then hide the pill"), segments(cx, t!("Tự ẩn sau", "Hide after"), &times)));
     }
+    hiding.push(toggle(
+        cx,
+        t!("Thu pill thành icon", "Shrink pill to an icon"),
+        t!("Chỉ còn một hình tròn, bấm vào để mở bảng", "Just a round icon, click to open the panel"),
+        c.pill.icon_only,
+        "pill",
+        "icon_only",
+    ));
     let pill_edge = |name, below: bool| {
         let key = if below == c.bar_below() { "bar" } else if below { "bottom" } else { "top" };
         (name, c.pill_below() == below, choose("pill", "edge", key))

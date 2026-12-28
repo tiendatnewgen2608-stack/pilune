@@ -76,7 +76,10 @@ pub fn pill_body(cx: &Cx) -> Node<Action> {
     let h = if drop_file { DROP_PILL_H.max(base_h) } else { base_h };
 
     let pill = if cx.app.pill_visible_on(cx.monitor) { &cx.app.pill } else { &Pill::Date };
+    let small = cx.app.config.pill.icon_only;
     let (name, content, fixed_w, edge) = match pill {
+        Pill::Date if small => ("icon", pill_icon(None, h), Some(h), None),
+        Pill::Media(media) if small => ("icon-media", pill_icon(media.cover.as_ref(), h), Some(h), None),
         Pill::Date => ("date", pill_date(cx, h), None, None),
         Pill::Media(media) => {
             let w = lyric_pill_w(cx, media, show_wait, h);
@@ -173,6 +176,16 @@ pub fn pill_body(cx: &Cx) -> Node<Action> {
 pub fn shoulders(cx: &Cx) -> (Node<Action>, Node<Action>) {
     let (left, right) = &notch_shoulders()[usize::from(cx.below())];
     (pic(left, SHOULDER_SZ, SHOULDER_SZ), pic(right, SHOULDER_SZ, SHOULDER_SZ))
+}
+
+/// Pill thu thành một hình tròn: ảnh bìa bài đang phát, không có thì một dấu.
+fn pill_icon(cover: Option<&Pic>, h: f32) -> Node<Action> {
+    let d = (h - 8.0).max(12.0);
+    let mark = match cover {
+        Some(p) => pic(p, d, d).radius(d * 0.5),
+        None => icon("f-sparkle", 16.0).color(WHITE),
+    };
+    row([mark]).size(h, h).justify(Align::Center).align(Align::Center)
 }
 
 fn pill_date(cx: &Cx, h: f32) -> Node<Action> {
