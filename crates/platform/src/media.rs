@@ -630,6 +630,7 @@ fn flush(
         can_next,
         can_seek,
         has_cover: thumb.is_some(),
+        refreshed: need_props,
     };
     let cover_px = if thumb.is_some() { max_cover_px() } else { 65 };
     if let Some(out) = state.apply(
@@ -768,6 +769,8 @@ struct RawMedia {
     can_next: bool,
     can_seek: bool,
     has_cover: bool,
+    /// Trình phát vừa báo đổi thông tin bài: bìa có thể đã khác.
+    refreshed: bool,
 }
 
 #[derive(Default)]
@@ -827,13 +830,15 @@ impl MediaState {
                 self.backdrop = None;
             }
         }
-        if self.cover.is_none() && r.has_cover {
-            // Cùng bài nhưng bìa tới trễ hơn tên bài: giải mã rồi gửi lại.
+        if r.has_cover && (self.cover.is_none() || (same_track && r.refreshed)) {
+            // Cùng bài nhưng bìa tới trễ hơn tên bài, hoặc trình duyệt đưa logo trước rồi mới đưa bìa thật.
             let bytes = fetch_cover();
-            self.cover = bytes.as_ref().and_then(|b| decode(b, cover_px));
-            // 548 là chiều cao trang lời, còn ô nhạc vẽ `cover_px` cho 65.
-            self.backdrop = bytes.as_ref().and_then(|b| decode(b, (cover_px * 548).div_ceil(130)))
-                .filter(|p| p.0.w.min(p.0.h) > cover_px);
+            if let Some(cover) = bytes.as_ref().and_then(|b| decode(b, cover_px)) {
+                self.cover = Some(cover);
+                // 548 là chiều cao trang lời, còn ô nhạc vẽ `cover_px` cho 65.
+                self.backdrop = bytes.as_ref().and_then(|b| decode(b, (cover_px * 548).div_ceil(130)))
+                    .filter(|p| p.0.w.min(p.0.h) > cover_px);
+            }
         }
 
         let settling = same_track
@@ -959,6 +964,7 @@ mod tests {
             can_next: true,
             can_seek: true,
             has_cover,
+            refreshed: false,
         }
     }
 
@@ -1056,6 +1062,17 @@ mod tests {
         let got = events.lock().unwrap();
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].as_ref().unwrap().title, "Bài A");
+    }
+
+    #[test]
+    fn a_refreshed_track_fetches_its_cover_again() {
+        let mut state = MediaState::default();
+        let mut fetched = 0;
+        for refreshed in [false, true, false] {
+            let raw = RawMedia { refreshed, ..sample_raw("Bài", 0, 0, true) };
+            state.apply(Some(raw), 0, 0, 65, || { fetched += 1; Some(vec![1]) }, counting_decode);
+        }
+        assert_eq!(fetched, 2);
     }
 
     #[test]

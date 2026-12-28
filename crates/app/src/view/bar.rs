@@ -991,6 +991,9 @@ fn cluster_status(cx: &Cx) -> Node<Action> {
         };
         let node = if node.on.iter().any(|(g, _)| *g == Gesture::Click) {
             node
+        } else if matches!(id, "time" | "date") {
+            // Bấm ngày giờ thì mở lịch, các phần còn lại mở bảng điều khiển.
+            node.on(Gesture::Click, Action::Toggle(Place::Card(Card::Widget("calendar"))))
         } else {
             node.on(Gesture::Click, Action::StatusClick)
         };
