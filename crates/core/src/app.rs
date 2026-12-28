@@ -301,6 +301,8 @@ pub struct App {
     pub home_dir: String,
 
     pub pill: Pill,
+    /// Màn hình đang kéo thanh nhạc dọc ra. `None` là nó thu thành vạch.
+    pub side_peek: Option<MonitorId>,
     /// Còn agent chờ duyệt: chấm cam ở góc pill.
     pub waiting: bool,
     pub open: Option<Open>,
@@ -2321,6 +2323,7 @@ impl App {
                     self.state.hover_open = Some((mon, now.saturating_add(wait)));
                 }
             }
+            Action::SideHover(on) => self.side_peek = on.then_some(mon),
             Action::PillLeave => {
                 if self.state.pill_hovered == Some(mon) {
                     self.state.pill_hovered = None;

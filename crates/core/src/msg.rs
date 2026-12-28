@@ -450,6 +450,8 @@ pub enum Action {
     PillEnter,
     PillLeave,
     PillClick,
+    /// Chuột vào hoặc rời thanh nhạc dọc ở mép trái.
+    SideHover(bool),
     /// Chuột vào hoặc rời mép màn hình có thanh tự ẩn, hay chính thanh đó.
     BarNear(bool),
     /// Bấm vào mép màn hình: thanh hiện ngay, khỏi chờ.
