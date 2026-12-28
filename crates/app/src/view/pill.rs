@@ -10,9 +10,9 @@ use pilune_core::data::{
     Notice, Pic, Pull, Site, Timer, TimerKind, Volume,
 };
 use pilune_core::fmt;
-use pilune_core::msg::{Action, Menu, Page, Place};
+use pilune_core::msg::{Action, MediaKey, Menu, Page, Place};
 use pilune_ui::node::{
-    Align, Fill, Gesture, Key, Kind, Len, Motion, Node, Shape, TextStyle, icon, pic, row, shape,
+    Align, Fill, Gesture, Key, Kind, Len, Motion, Node, Shape, TextStyle, col, icon, pic, row, shape,
     stack, text,
 };
 
@@ -76,6 +76,11 @@ pub fn pill_body(cx: &Cx) -> Node<Action> {
     let h = if drop_file { DROP_PILL_H.max(base_h) } else { base_h };
 
     let pill = if cx.app.pill_visible_on(cx.monitor) { &cx.app.pill } else { &Pill::Date };
+    // Nhạc đã có thanh dọc riêng thì pill không lặp lại.
+    let pill = match pill {
+        Pill::Media(_) if cx.app.config.pill.side_music => &Pill::Date,
+        other => other,
+    };
     let small = cx.app.config.pill.icon_only;
     let (name, content, fixed_w, edge) = match pill {
         Pill::Date if small => ("icon", pill_icon(None, h), Some(h), None),
@@ -186,6 +191,43 @@ fn pill_icon(cover: Option<&Pic>, h: f32) -> Node<Action> {
         None => icon("f-sparkle", 16.0).color(WHITE),
     };
     row([mark]).size(h, h).justify(Align::Center).align(Align::Center)
+}
+
+pub const SIDE_W: f32 = 44.0;
+
+/// Thanh nhạc dọc: ảnh bìa (bấm để mở bảng, rê vào xem tên bài) và ba nút điều khiển. `None` là không hiện.
+pub fn side_music(cx: &Cx) -> Option<Node<Action>> {
+    let media = cx.app.media.as_ref().filter(|_| cx.app.config.pill.side_music)?;
+    let cover = match &media.cover {
+        Some(p) => pic(p, 32.0, 32.0).radius(16.0),
+        None => row([icon("f-play", 16.0).color(WHITE)]).size(32.0, 32.0).justify(Align::Center).align(Align::Center),
+    };
+    let key = |name: &'static str, label: &str, k: MediaKey| {
+        row([icon(name, 16.0).color(WHITE)])
+            .size(32.0, 30.0)
+            .justify(Align::Center)
+            .align(Align::Center)
+            .radius(15.0)
+            .hover(WHITE.alpha(0.12))
+            .button(label, Action::Media(k))
+    };
+    let toggle = if media.playing {
+        key("f-pause", t!("Tạm dừng", "Pause"), MediaKey::Toggle)
+    } else {
+        key("f-play", t!("Phát", "Play"), MediaKey::Toggle)
+    };
+    Some(
+        col([
+            cover.button(media.title.clone(), Action::PillClick),
+            key("f-rewind", t!("Bài trước", "Previous"), MediaKey::Prev),
+            toggle,
+            key("f-fast-forward", t!("Bài sau", "Next"), MediaKey::Next),
+        ])
+        .w(Len::Px(SIDE_W))
+        .gap(6.0)
+        .align(Align::Center)
+        .pad(6.0, 6.0, 6.0, 6.0),
+    )
 }
 
 fn pill_date(cx: &Cx, h: f32) -> Node<Action> {

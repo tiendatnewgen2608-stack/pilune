@@ -2931,6 +2931,14 @@ fn pill(cx: &Cx) -> Vec<N> {
         "pill",
         "icon_only",
     ));
+    hiding.push(toggle(
+        cx,
+        t!("Thanh nhạc dọc ở mép trái", "Vertical music bar on the left"),
+        t!("Ảnh bìa và nút điều khiển, rê chuột vào bìa để xem tên bài", "Cover and controls, hover the cover for the title"),
+        c.pill.side_music,
+        "pill",
+        "side_music",
+    ));
     let pill_edge = |name, below: bool| {
         let key = if below == c.bar_below() { "bar" } else if below { "bottom" } else { "top" };
         (name, c.pill_below() == below, choose("pill", "edge", key))

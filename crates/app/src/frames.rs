@@ -345,6 +345,26 @@ pub fn steady_room(old: f32, room: f32) -> f32 {
 
 /// Các khung của cửa sổ pill: pill, hoặc bảng chính khi đang mở trên màn hình này. Khung đầu là pill.
 pub fn pill(cx: &Cx, screen_w: f32) -> Vec<Frame<Action>> {
+    let mut out = pill_only(cx, screen_w);
+    // Khung đầu vẫn là pill, thanh nhạc dọc đi sau và không thu vào theo pill.
+    out.extend(side_music(cx));
+    out
+}
+
+fn side_music(cx: &Cx) -> Option<Frame<Action>> {
+    let mut content = view::side_music(cx)?;
+    let size = layout(cx.ink, &content, view::SIDE_W, f32::INFINITY).rect;
+    let rect = RectF { x: 6.0, y: ((cx.screen_h() - size.h) * 0.5).round(), w: size.w, h: size.h };
+    let _ = lift(&mut content);
+    let fill = glass_fill(cx, Fill::Color(cx.theme().surface.notch));
+    let mut f = frame(Key::of("side-music"), rect, content);
+    (f.fill, f.radius, f.shadow) = (fill, [size.w * 0.5; 4], bar_shadow(cx));
+    let off = RectF { x: -size.w - 8.0, ..rect };
+    (f.from, f.into) = (Some(off), Some(off));
+    Some(f)
+}
+
+fn pill_only(cx: &Cx, screen_w: f32) -> Vec<Frame<Action>> {
     if cx.apart() && matches!(open_place(cx), Some(Place::Start)) {
         // Pill ở xa nút Windows, nên Start trượt lên từ thanh, còn pill nhường chỗ cho tới khi đóng.
         let y = cx.app.bar_height() + 8. + cx.bar_gap();

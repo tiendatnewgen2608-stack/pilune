@@ -4392,6 +4392,7 @@ fn own_banners(c: &Config, check: bool, took_over: bool) -> Option<Vec<String>> 
 
 fn wave_visible(app: &App, i: MonitorId, bar: bool) -> bool {
     matches!(&app.pill, Pill::Media(m) if m.playing)
+        && !app.config.pill.side_music
         && !app.away
         && !app.reduced_motion
         && bar

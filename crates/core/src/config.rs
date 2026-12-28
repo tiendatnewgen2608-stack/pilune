@@ -767,6 +767,9 @@ pub struct PillConfig {
     /// Lúc bình thường pill chỉ là một icon tròn, có nhạc thì là ảnh bìa.
     #[serde(default)]
     pub icon_only: bool,
+    /// Nhạc hiện thành thanh dọc hẹp ở mép trái thay vì trên pill.
+    #[serde(default)]
+    pub side_music: bool,
     /// Các ô trong bảng chính, theo thứ tự. Xem [`crate::app::App::tiles`].
     #[serde(default = "default_tiles")]
     pub tiles: Vec<String>,
@@ -819,6 +822,7 @@ impl Default for PillConfig {
             hide_after: default_hide(),
             stay_for_music: true,
             icon_only: false,
+            side_music: false,
             tiles: default_tiles(),
             name: String::new(),
             pages: vec![PillPage { id: "lyrics".into(), ..Default::default() }],
@@ -1503,6 +1507,8 @@ hide_after = 5
 stay_for_music = true
 # Show the idle pill as one round icon (the album cover while music plays).
 icon_only = false
+# Show music as a slim vertical bar on the left edge instead of on the pill.
+side_music = false
 # Tiles in the main panel, in order. Besides widgets and plugins: music, agent, notifications, layouts.
 # A tile with nothing to show hides itself.
 tiles = [\"music\", \"weather\", \"timer\", \"focus\", \"todos\", \"notifications\", \"clipboard\", \"shelf\", \"calendar\"]

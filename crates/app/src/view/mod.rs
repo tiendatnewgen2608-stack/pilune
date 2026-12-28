@@ -36,7 +36,7 @@ pub use bar::{ARROW, Cluster, DOCK_H, apps_limit, bar, cluster, dock_pointer, ly
 pub use cards::{card, menu, quotas};
 pub use control::control;
 pub use panel::{PANEL_RAD, PANEL_W, panel};
-pub use pill::{LYRIC_W, NOTCH_RADIUS, SHOULDER_SZ, TUCKED, pill, pill_body, shoulders};
+pub use pill::{LYRIC_W, NOTCH_RADIUS, SHOULDER_SZ, TUCKED, SIDE_W, pill, pill_body, shoulders, side_music};
 pub use start::{START_SEARCH_W, START_W, start, start_width};
 pub use switch::switch;
 
