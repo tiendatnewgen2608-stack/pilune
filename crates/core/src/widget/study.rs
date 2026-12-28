@@ -1,0 +1,402 @@
+//! Lộ trình học, chi tiêu trong tháng và lịch một tuần. Chỉ lưu trên máy.
+
+use serde::{Deserialize, Serialize};
+
+use super::time::{date_of, day_number, weekday_of};
+use super::{Bit, Block, Button, Choice, Do as WidgetDo, End, Face, Field, Hero, Line, Tone, Track};
+use crate::app::App;
+use crate::msg::{Action, Effect};
+
+pub const MAX_STEPS: usize = 100;
+pub const MAX_SPENDS: usize = 2_000;
+pub const MAX_PLANS: usize = 200;
+const MAX_CHARS: usize = 200;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Step {
+    pub text: String,
+    pub done: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Spend {
+    /// Số ngày từ 1970-01-01.
+    pub day: i64,
+    pub amount: u64,
+    pub note: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Plan {
+    pub day: i64,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Kept {
+    pub steps: Vec<Step>,
+    pub spends: Vec<Spend>,
+    /// Ngân sách mỗi tháng, 0 là chưa đặt.
+    pub budget: u64,
+    pub plans: Vec<Plan>,
+}
+
+#[derive(Default)]
+pub struct State {
+    /// Ngày đang chọn để thêm lịch, `None` là hôm nay.
+    pub picked: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Do {
+    StepAdd(String),
+    StepToggle(usize),
+    StepClearDone,
+    SpendAdd(String),
+    SpendRemove(usize),
+    Budget(String),
+    DayPick(i64),
+    PlanAdd(String),
+    PlanRemove(usize),
+}
+
+/// Đọc số tiền kiểu `45k`, `1,5tr`, `20.000`.
+pub fn money(text: &str) -> Option<u64> {
+    let text = text.trim().to_lowercase();
+    let text = text.strip_suffix('đ').unwrap_or(&text);
+    let (number, unit) = if let Some(n) = text.strip_suffix("tr") {
+        (n, 1_000_000)
+    } else if let Some(n) = text.strip_suffix('m') {
+        (n, 1_000_000)
+    } else if let Some(n) = text.strip_suffix('k') {
+        (n, 1_000)
+    } else {
+        (text, 1)
+    };
+    let value = if unit == 1 {
+        // Không có đơn vị: dấu chấm và phẩy là dấu ngăn hàng nghìn.
+        number.replace(['.', ','], "").parse::<u64>().ok()?
+    } else {
+        let n: f64 = number.replace(',', ".").parse().ok()?;
+        (n * f64::from(unit)).round() as u64
+    };
+    (1..=1_000_000_000_000).contains(&value).then_some(value)
+}
+
+fn show(amount: u64) -> String {
+    let digits = amount.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push('.');
+        }
+        out.push(c);
+    }
+    out + " đ"
+}
+
+fn today(app: &App) -> i64 {
+    day_number(app.clock.year.max(1970), app.clock.month.max(1), app.clock.day.max(1))
+}
+
+fn weekday_name(day: i64) -> &'static str {
+    match weekday_of(day) {
+        0 => crate::t!("T2", "Mon"),
+        1 => crate::t!("T3", "Tue"),
+        2 => crate::t!("T4", "Wed"),
+        3 => crate::t!("T5", "Thu"),
+        4 => crate::t!("T6", "Fri"),
+        5 => crate::t!("T7", "Sat"),
+        _ => crate::t!("CN", "Sun"),
+    }
+}
+
+fn date_label(day: i64) -> String {
+    let (_, m, d) = date_of(day);
+    format!("{} {d}/{m}", weekday_name(day))
+}
+
+fn month_of(day: i64) -> (i32, u8) {
+    let (y, m, _) = date_of(day);
+    (y, m)
+}
+
+fn clean(raw: &str) -> String {
+    raw.trim().chars().take(MAX_CHARS).collect()
+}
+
+pub(crate) fn act(app: &mut App, what: Do, fx: &mut Vec<Effect>) {
+    let now = today(app);
+    let kept = &mut app.saved.widgets.study;
+    let changed = match what {
+        Do::StepAdd(raw) => {
+            let text = clean(&raw);
+            let ok = !text.is_empty() && kept.steps.len() < MAX_STEPS;
+            if ok {
+                kept.steps.push(Step { text, done: false });
+            }
+            ok
+        }
+        Do::StepToggle(i) => kept.steps.get_mut(i).map(|s| s.done = !s.done).is_some(),
+        Do::StepClearDone => {
+            let before = kept.steps.len();
+            kept.steps.retain(|s| !s.done);
+            before != kept.steps.len()
+        }
+        Do::SpendAdd(raw) => {
+            let raw = raw.trim();
+            let (first, note) = raw.split_once(char::is_whitespace).unwrap_or((raw, ""));
+            match money(first) {
+                Some(amount) => {
+                    kept.spends.insert(0, Spend { day: now, amount, note: clean(note) });
+                    kept.spends.truncate(MAX_SPENDS);
+                    true
+                }
+                None => false,
+            }
+        }
+        Do::SpendRemove(i) => {
+            let ok = i < kept.spends.len();
+            if ok {
+                kept.spends.remove(i);
+            }
+            ok
+        }
+        Do::Budget(raw) => {
+            let value = if raw.trim() == "0" { Some(0) } else { money(&raw) };
+            match value {
+                Some(v) => {
+                    kept.budget = v;
+                    true
+                }
+                None => false,
+            }
+        }
+        Do::DayPick(day) => {
+            app.widgets.study.picked = Some(day);
+            false
+        }
+        Do::PlanAdd(raw) => {
+            let text = clean(&raw);
+            let day = app.widgets.study.picked.unwrap_or(now);
+            // Lịch của các tuần cũ không còn hiện nên bỏ luôn.
+            kept.plans.retain(|p| p.day >= now - 31);
+            let ok = !text.is_empty() && kept.plans.len() < MAX_PLANS;
+            if ok {
+                kept.plans.push(Plan { day, text });
+                kept.plans.sort_by(|a, b| (a.day, &a.text).cmp(&(b.day, &b.text)));
+            }
+            ok
+        }
+        Do::PlanRemove(i) => {
+            let ok = i < kept.plans.len();
+            if ok {
+                kept.plans.remove(i);
+            }
+            ok
+        }
+    };
+    if changed {
+        fx.push(Effect::Save(Box::new(app.saved.clone())));
+    }
+}
+
+/// `None` là tiện ích này không thuộc file này.
+pub fn face(app: &App, id: &str) -> Option<Face> {
+    match id {
+        "roadmap" => Some(roadmap(app)),
+        "expenses" => Some(expenses(app)),
+        "week" => Some(week(app)),
+        _ => None,
+    }
+}
+
+fn action(what: Do) -> Action {
+    Action::Widget(WidgetDo::Study(what))
+}
+
+fn step_add(s: String) -> Action {
+    action(Do::StepAdd(s))
+}
+fn spend_add(s: String) -> Action {
+    action(Do::SpendAdd(s))
+}
+fn budget_set(s: String) -> Action {
+    action(Do::Budget(s))
+}
+fn plan_add(s: String) -> Action {
+    action(Do::PlanAdd(s))
+}
+
+fn roadmap(app: &App) -> Face {
+    let steps = &app.saved.widgets.study.steps;
+    let done = steps.iter().filter(|s| s.done).count();
+    let percent = (done * 100).checked_div(steps.len()).unwrap_or(0);
+    let chip = if steps.is_empty() { vec![] } else { vec![Bit::Number(format!("{percent}%"))] };
+
+    let mut card = vec![Block::Field(Field {
+        hint: crate::t!("Bước mới, nhấn Enter để thêm", "New step, press Enter to add").into(),
+        make: step_add,
+    })];
+    if steps.is_empty() {
+        card.push(Block::Note(crate::t!("Chưa có bước nào.", "No steps yet").into()));
+    } else {
+        card.push(Block::Hero(Hero::new(
+            format!("{percent}%"),
+            crate::tf!("Xong {done} trên {} bước", "{done} of {} steps done", steps.len()),
+        )));
+        let lines = steps.iter().enumerate().map(|(i, s)| {
+            let mut line = Line::new(s.text.clone(), "")
+                .end(End::Check(s.done, action(Do::StepToggle(i))))
+                .action(action(Do::StepToggle(i)));
+            line.dim = s.done;
+            line
+        });
+        card.push(Block::Lines(lines.collect()));
+        if done > 0 {
+            card.push(Block::Buttons(vec![Button::new(
+                crate::t!("Xoá bước đã xong", "Clear finished steps"),
+                action(Do::StepClearDone),
+            )]));
+        }
+    }
+    Face { chip, card }
+}
+
+fn expenses(app: &App) -> Face {
+    let kept = &app.saved.widgets.study;
+    let month = month_of(today(app));
+    let mine: Vec<(usize, &Spend)> =
+        kept.spends.iter().enumerate().filter(|(_, s)| month_of(s.day) == month).collect();
+    let total: u64 = mine.iter().map(|(_, s)| s.amount).sum();
+    let chip = if total == 0 { vec![] } else { vec![Bit::Number(show(total))] };
+
+    let tab = app.tab("expenses").min(1);
+    let pick = |label: &str, n: usize| Choice {
+        label: label.into(),
+        on: tab == n,
+        action: Action::Widget(WidgetDo::Tab(super::intern("expenses"), n)),
+    };
+    let note = match kept.budget {
+        0 => crate::t!("Đã chi tháng này", "Spent this month").to_string(),
+        b if total > b => crate::tf!("Vượt ngân sách {}", "{} over budget", show(total - b)),
+        b => crate::tf!("Còn lại {}", "{} left", show(b - total)),
+    };
+    let mut card = vec![
+        Block::Hero(Hero::new(show(total), note)),
+        Block::Choices(vec![pick(crate::t!("Khoản chi", "Expense"), 0), pick(crate::t!("Ngân sách", "Budget"), 1)]),
+        Block::Field(if tab == 0 {
+            Field { hint: crate::t!("45k ăn sáng, rồi Enter", "45k breakfast, then Enter").into(), make: spend_add }
+        } else {
+            Field { hint: crate::t!("Ngân sách tháng, ví dụ 4tr", "Monthly budget, e.g. 4tr").into(), make: budget_set }
+        }),
+    ];
+    if kept.budget > 0 {
+        let used = (total as f32 / kept.budget as f32).min(1.0);
+        let mut line = Line::new(crate::t!("Ngân sách", "Budget"), show(kept.budget)).track(Track::Under(used));
+        line.tone = if total > kept.budget { Tone::Bad } else { Tone::Plain };
+        card.push(Block::Lines(vec![line]));
+    }
+    if !mine.is_empty() {
+        let lines = mine.iter().take(20).map(|&(i, s)| {
+            let title = if s.note.is_empty() { show(s.amount) } else { s.note.clone() };
+            let value = if s.note.is_empty() { String::new() } else { show(s.amount) };
+            Line::new(title, value).under(date_label(s.day)).end(End::Remove(action(Do::SpendRemove(i))))
+        });
+        card.push(Block::Lines(lines.collect()));
+    }
+    Face { chip, card }
+}
+
+fn week(app: &App) -> Face {
+    let now = today(app);
+    let monday = now - i64::from(weekday_of(now));
+    let picked = app.widgets.study.picked.filter(|d| (monday..monday + 7).contains(d)).unwrap_or(now);
+    let plans = &app.saved.widgets.study.plans;
+    let left = plans.iter().filter(|p| p.day == now).count();
+    let chip = if left == 0 { vec![] } else { vec![Bit::Number(left.to_string())] };
+
+    let days = (monday..monday + 7).map(|d| Choice {
+        label: weekday_name(d).into(),
+        on: d == picked,
+        action: action(Do::DayPick(d)),
+    });
+    let mut card = vec![
+        Block::Choices(days.collect()),
+        Block::Field(Field {
+            hint: crate::tf!("Thêm vào {}", "Add to {}", date_label(picked)),
+            make: plan_add,
+        }),
+    ];
+    let lines: Vec<Line> = plans
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| (monday..monday + 7).contains(&p.day))
+        .map(|(i, p)| {
+            let line = Line::new(p.text.clone(), "")
+                .under(date_label(p.day))
+                .end(End::Remove(action(Do::PlanRemove(i))));
+            if p.day == now { line.tone(Tone::Accent) } else { line }
+        })
+        .collect();
+    card.push(if lines.is_empty() {
+        Block::Note(crate::t!("Tuần này chưa có lịch.", "Nothing planned this week").into())
+    } else {
+        Block::Lines(lines)
+    });
+    Face { chip, card }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::data::{Clock, Saved};
+    use crate::msg::{Event, Msg};
+
+    fn app() -> App {
+        let mut app = App::new(Config::default(), Saved::default());
+        let clock = Clock { unix: 1_798_500_000, year: 2026, month: 12, day: 28, weekday: 0, hour: 19, minute: 0 };
+        app.on(0, Msg::Event(Event::Clock(clock)));
+        app
+    }
+
+    fn run(app: &mut App, what: Do) {
+        app.on(1, Msg::Do(0, action(what)));
+    }
+
+    #[test]
+    fn money_reads_common_forms() {
+        assert_eq!(money("45k"), Some(45_000));
+        assert_eq!(money("1,5tr"), Some(1_500_000));
+        assert_eq!(money("20.000"), Some(20_000));
+        assert_eq!(money("20000đ"), Some(20_000));
+        for bad in ["", "abc", "0", "-5k", "k"] {
+            assert_eq!(money(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn steps_spends_and_plans_are_kept() {
+        let mut app = app();
+        run(&mut app, Do::StepAdd(" SQL ".into()));
+        run(&mut app, Do::StepAdd("Chuẩn hoá".into()));
+        run(&mut app, Do::StepToggle(0));
+        assert_eq!(app.face("roadmap").unwrap().chip, vec![Bit::Number("50%".into())]);
+        run(&mut app, Do::StepClearDone);
+        assert_eq!(app.saved.widgets.study.steps.len(), 1);
+
+        run(&mut app, Do::SpendAdd("45k ăn sáng".into()));
+        run(&mut app, Do::SpendAdd("abc".into()));
+        assert_eq!(app.saved.widgets.study.spends.len(), 1);
+        assert_eq!(app.face("expenses").unwrap().chip, vec![Bit::Number("45.000 đ".into())]);
+
+        run(&mut app, Do::PlanAdd("Ôn thi".into()));
+        assert_eq!(app.saved.widgets.study.plans[0].day, day_number(2026, 12, 28));
+        assert_eq!(app.face("week").unwrap().chip, vec![Bit::Number("1".into())]);
+    }
+}

@@ -23,6 +23,10 @@ pub const MAX_NOTE_CHARS: usize = 2_000;
 pub struct State {
     pub units: units::State,
     pub color_idx: usize,
+    /// Đang chờ chọn ghi chú để sửa.
+    pub picking: bool,
+    /// Ghi chú đang sửa.
+    pub editing: Option<usize>,
     pub dev: dev::State,
 }
 
@@ -46,6 +50,10 @@ pub enum Do {
     /// Thay nội dung ghi chú thứ `usize`.
     NoteUpdate(usize, String),
     NoteRemove(usize),
+    /// Bật hoặc tắt chế độ sửa.
+    NoteEditMode,
+    NoteEdit(usize),
+    NoteSubmit(String),
     PickColor,
     ColorSelect(usize),
     DevInput(String),
@@ -83,6 +91,7 @@ pub(crate) fn act(app: &mut App, now: Ms, what: Do, fx: &mut Vec<Effect>) {
             let note: String = trimmed.chars().take(MAX_NOTE_CHARS).collect();
             let notes = &mut app.saved.widgets.tools.notes;
             notes.insert(0, note);
+            app.widgets.tools.editing = None;
             notes.truncate(MAX_NOTES);
             fx.push(Effect::Save(Box::new(app.saved.clone())));
         }
@@ -103,7 +112,24 @@ pub(crate) fn act(app: &mut App, now: Ms, what: Do, fx: &mut Vec<Effect>) {
             let notes = &mut app.saved.widgets.tools.notes;
             if i < notes.len() {
                 notes.remove(i);
+                app.widgets.tools.editing = None;
                 fx.push(Effect::Save(Box::new(app.saved.clone())));
+            }
+        }
+        Do::NoteEditMode => {
+            let state = &mut app.widgets.tools;
+            state.picking = !state.picking && state.editing.is_none();
+            state.editing = None;
+        }
+        Do::NoteEdit(i) => {
+            if i < app.saved.widgets.tools.notes.len() {
+                app.widgets.tools.editing = Some(i);
+                app.widgets.tools.picking = false;
+            }
+        }
+        Do::NoteSubmit(raw) => {
+            if let Some(i) = app.widgets.tools.editing.take() {
+                act(app, now, Do::NoteUpdate(i, raw), fx);
             }
         }
         Do::PickColor => fx.push(Effect::Widget(Ask::PickColor)),
@@ -152,7 +178,12 @@ fn note_add(s: String) -> Action {
     Action::Widget(WidgetDo::Tools(Do::NoteAdd(s)))
 }
 
+fn note_submit(s: String) -> Action {
+    Action::Widget(WidgetDo::Tools(Do::NoteSubmit(s)))
+}
+
 fn notes_face(app: &App) -> Face {
+    let state = &app.widgets.tools;
     let notes = &app.saved.widgets.tools.notes;
     let chip = notes
         .first()
@@ -160,9 +191,16 @@ fn notes_face(app: &App) -> Face {
         .map(|first| vec![Bit::Text(first.trim().into(), Tone::Plain)])
         .unwrap_or_default();
 
-    let mut card = vec![Block::Field(Field {
-        hint: crate::t!("Ghi chú mới, nhấn Enter để lưu", "New note, press Enter to save").into(),
-        make: note_add,
+    let editing = state.editing.and_then(|i| notes.get(i));
+    let mut card = vec![Block::Field(match editing {
+        Some(old) => Field {
+            hint: crate::tf!("Nội dung mới cho: {old}", "New text for: {old}"),
+            make: note_submit,
+        },
+        None => Field {
+            hint: crate::t!("Ghi chú mới, nhấn Enter để lưu", "New note, press Enter to save").into(),
+            make: note_add,
+        },
     })];
     if notes.is_empty() {
         card.push(Block::Note(crate::t!("Chưa có ghi chú nào.", "No notes yet").into()));
@@ -175,7 +213,7 @@ fn notes_face(app: &App) -> Face {
                 let head = parts.next().unwrap_or("");
                 let second = parts.next().unwrap_or("");
                 let mut l = Line::new(head, "")
-                    .action(Action::Widget(WidgetDo::Tools(Do::NoteCopy(i))))
+                    .action(Action::Widget(WidgetDo::Tools(if state.picking { Do::NoteEdit(i) } else { Do::NoteCopy(i) })))
                     .end(End::Remove(Action::Widget(WidgetDo::Tools(Do::NoteRemove(i)))));
                 if !second.is_empty() {
                     l = l.under(second);
@@ -184,7 +222,18 @@ fn notes_face(app: &App) -> Face {
             })
             .collect();
         card.push(Block::Lines(lines));
-        card.push(Block::Note(crate::t!("Bấm vào ghi chú để chép.", "Click a note to copy it").into()));
+        let hint = if state.picking {
+            crate::t!("Bấm vào ghi chú muốn sửa.", "Click the note to edit")
+        } else {
+            crate::t!("Bấm vào ghi chú để chép.", "Click a note to copy it")
+        };
+        card.push(Block::Note(hint.into()));
+        let label = if state.picking || state.editing.is_some() {
+            crate::t!("Thôi sửa", "Cancel editing")
+        } else {
+            crate::t!("Sửa ghi chú", "Edit a note")
+        };
+        card.push(Block::Buttons(vec![super::Button::new(label, Action::Widget(WidgetDo::Tools(Do::NoteEditMode)))]));
     }
     Face { chip, card }
 }
