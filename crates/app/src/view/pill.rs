@@ -6,11 +6,12 @@ use std::sync::{Arc, OnceLock};
 use pilune_core::app::{CalendarPill, Pill};
 use pilune_core::color::{BAD, BLACK, Color, INFO, MUTED, OK, WARN, WHITE};
 use pilune_core::data::{
+    MediaKey,
     ActiveDownload, Agent, AgentState, Bitmap, Ci, DeviceKind, DownloadDone, Headset, Media,
     Notice, Pic, Pull, Site, Timer, TimerKind, Volume,
 };
 use pilune_core::fmt;
-use pilune_core::msg::{Action, MediaKey, Menu, Page, Place};
+use pilune_core::msg::{Action, Menu, Page, Place};
 use pilune_ui::node::{
     Align, Fill, Gesture, Key, Kind, Len, Motion, Node, Shape, TextStyle, col, icon, pic, row, shape,
     stack, text,
