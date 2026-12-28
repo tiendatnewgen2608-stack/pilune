@@ -3063,6 +3063,10 @@ impl App {
                     self.state.pill.take_active();
                 }
             }
+            Action::FocusGoal => {
+                self.saved.focus.get_or_insert_default().next_goal();
+                fx.push(Effect::Save(Box::new(self.saved.clone())));
+            }
             Action::FocusBreaks => {
                 let f = self.saved.focus.get_or_insert_default();
                 f.breaks = !f.breaks;

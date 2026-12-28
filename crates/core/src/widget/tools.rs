@@ -43,6 +43,8 @@ pub enum Do {
     UnitCopy(usize, usize),
     NoteAdd(String),
     NoteCopy(usize),
+    /// Thay nội dung ghi chú thứ `usize`.
+    NoteUpdate(usize, String),
     NoteRemove(usize),
     PickColor,
     ColorSelect(usize),
@@ -83,6 +85,14 @@ pub(crate) fn act(app: &mut App, now: Ms, what: Do, fx: &mut Vec<Effect>) {
             notes.insert(0, note);
             notes.truncate(MAX_NOTES);
             fx.push(Effect::Save(Box::new(app.saved.clone())));
+        }
+        Do::NoteUpdate(i, raw) => {
+            let note: String = raw.trim().chars().take(MAX_NOTE_CHARS).collect();
+            // Để trống thì giữ nguyên, muốn xoá đã có nút xoá.
+            if let Some(old) = app.saved.widgets.tools.notes.get_mut(i).filter(|old| !note.is_empty() && **old != note) {
+                *old = note;
+                fx.push(Effect::Save(Box::new(app.saved.clone())));
+            }
         }
         Do::NoteCopy(i) => {
             if let Some(text) = app.saved.widgets.tools.notes.get(i).cloned() {
@@ -234,6 +244,21 @@ mod tests {
         assert!(fx.iter().any(|e| matches!(e, Effect::Save(_))));
         assert_eq!(app.saved.widgets.tools.notes.len(), 99);
         assert!(app.saved.widgets.tools.notes[0].starts_with("Ghi chú 103"));
+    }
+
+    #[test]
+    fn a_note_can_be_updated_in_place() {
+        let mut app = mk_app();
+        let tool = |d| Msg::Do(0, Action::Widget(WidgetDo::Tools(d)));
+        app.on(1, tool(Do::NoteAdd("một".into())));
+        app.on(2, tool(Do::NoteAdd("hai".into())));
+        let fx = app.on(3, tool(Do::NoteUpdate(1, "  một đã sửa ".into())));
+        assert!(fx.iter().any(|e| matches!(e, Effect::Save(_))));
+        assert_eq!(app.saved.widgets.tools.notes, ["hai", "một đã sửa"]);
+        for bad in [Do::NoteUpdate(0, "   ".into()), Do::NoteUpdate(9, "x".into())] {
+            assert!(app.on(4, tool(bad)).is_empty());
+        }
+        assert_eq!(app.saved.widgets.tools.notes, ["hai", "một đã sửa"]);
     }
 
     #[test]

@@ -9,6 +9,8 @@ pub struct Focus {
     pub sites: Vec<String>,
     pub breaks: bool,
     pub history: Vec<Record>,
+    /// Mục tiêu học mỗi ngày, tính bằng phút. `0` là không đặt.
+    pub goal_min: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -55,6 +57,42 @@ impl Focus {
         }
         sums
     }
+    /// Số giây theo từng việc trong 7 ngày gần nhất, nhiều nhất đứng trước. `None` là phiên không gắn việc.
+    pub fn by_task(&self, today: i64) -> Vec<(Option<&str>, u64)> {
+        let mut sums = std::collections::BTreeMap::<Option<&str>, u64>::new();
+        for r in &self.history {
+            if (0..=6).contains(&today.saturating_sub(r.day)) {
+                *sums.entry(r.task.as_deref()).or_default() += u64::from(r.seconds);
+            }
+        }
+        let mut out: Vec<_> = sums.into_iter().filter(|(_, s)| *s > 0).collect();
+        out.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        out
+    }
+
+    /// Số ngày liên tiếp đạt mục tiêu (không đặt mục tiêu thì có học là tính).
+    /// Hôm nay chưa đạt thì chưa làm đứt chuỗi.
+    pub fn streak(&self, today: i64) -> u32 {
+        let need = u64::from(self.goal_min.saturating_mul(60)).max(1);
+        let mut days = std::collections::BTreeMap::<i64, u64>::new();
+        for r in &self.history {
+            *days.entry(r.day).or_default() += u64::from(r.seconds);
+        }
+        let met = |day: &i64| days.get(day).is_some_and(|&s| s >= need);
+        let mut day = if met(&today) { today } else { today - 1 };
+        let mut n = 0;
+        while met(&day) {
+            n += 1;
+            day -= 1;
+        }
+        n
+    }
+
+    /// Bấm lần lượt: tắt, 30 phút, 1, 2, 3, 4 giờ, rồi lại tắt.
+    pub fn next_goal(&mut self) {
+        self.goal_min = [30, 60, 120, 180, 240].into_iter().find(|&m| m > self.goal_min).unwrap_or(0);
+    }
+
     pub fn rest(&self, today: i64) -> u32 {
         let count = self
             .history
@@ -254,6 +292,23 @@ mod tests {
         assert!(s.exempt("x", 300049));
         assert!(!s.exempt("y", 100));
         assert!(!s.exempt("x", 300050));
+    }
+    #[test]
+    fn tasks_streak_and_goal() {
+        let rec = |day, seconds, task: Option<&str>| Record { day, start: 0, task: task.map(Into::into), seconds, completed: true };
+        let mut f = Focus { history: vec![rec(80, 999, Some("cũ")), rec(98, 3600, Some("CSDL")), rec(99, 1800, None), rec(99, 1800, Some("CSDL"))], ..Focus::default() };
+        assert_eq!(f.by_task(100), [(Some("CSDL"), 5400), (None, 1800)]);
+        // Hôm nay chưa học thì chuỗi vẫn tính tới hôm qua.
+        assert_eq!(f.streak(100), 2);
+        f.history.push(rec(100, 60, None));
+        assert_eq!(f.streak(100), 3);
+        // Có mục tiêu 60 phút thì hôm nay 1 phút chưa đủ.
+        f.goal_min = 60;
+        assert_eq!(f.streak(100), 2);
+        assert_eq!(f.streak(102), 0);
+        f.goal_min = 0;
+        let seen: Vec<u32> = (0..6).map(|_| { f.next_goal(); f.goal_min }).collect();
+        assert_eq!(seen, [30, 60, 120, 180, 240, 0]);
     }
     #[test]
     fn retention_and_week() {

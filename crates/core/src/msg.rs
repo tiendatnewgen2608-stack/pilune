@@ -632,6 +632,8 @@ pub enum Action {
     NoticesClear,
     FocusTodo(u32),
     FocusAnswer(bool),
+    /// Đổi mục tiêu học mỗi ngày.
+    FocusGoal,
     FocusBreaks,
     ForgetFocus,
     FocusSite(String),

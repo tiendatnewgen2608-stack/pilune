@@ -1675,6 +1675,31 @@ fn focus_stats(cx: &Cx, items: &mut Vec<Node<Action>>) {
         text(tf!("7 ngày · {sum}", "7 days · {sum}"), 13., 500).color(MUTED),
     ]));
     items.push(coding::week_chart(cx, &week));
+
+    // Mục tiêu ngày, chuỗi ngày và thời gian theo từng việc.
+    let day = pilune_core::focus::day(clock);
+    let goal = f.map_or(0, |f| f.goal_min);
+    let goal_text = if goal == 0 {
+        t!("Mục tiêu ngày: chưa đặt", "Daily goal: off").to_string()
+    } else {
+        let done = u64::from(week[6].1) * 100 / (u64::from(goal) * 60);
+        let target = coding::fmt_hm(goal * 60);
+        tf!("Mục tiêu {target} · đạt {done}%", "Goal {target} · {done}%")
+    };
+    let streak = f.map_or(0, |f| f.streak(day));
+    items.push(
+        row([
+            text(goal_text, 14., 600).color(WHITE).grow(),
+            text(tf!("Chuỗi {streak} ngày", "{streak}-day streak"), 13., 500).color(MUTED),
+        ])
+        .h(Len::Px(36.))
+        .button(t!("Đổi mục tiêu ngày", "Change daily goal"), Action::FocusGoal),
+    );
+    for (task, seconds) in f.map(|f| f.by_task(day)).unwrap_or_default().into_iter().take(5) {
+        let name = task.unwrap_or(t!("Không gắn việc", "No task"));
+        let spent = coding::fmt_hm(seconds.min(u64::from(u32::MAX)) as u32);
+        items.push(row([ellipsis(name, 13., 600).color(WHITE).grow(), text(spent, 13., 500).color(MUTED)]).h(Len::Px(24.)).gap(8.));
+    }
 }
 
 // ---- Trang Việc cần làm ----
