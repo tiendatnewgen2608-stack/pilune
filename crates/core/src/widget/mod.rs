@@ -21,6 +21,7 @@ use crate::msg::{Action, Card, Effect, Page, Place};
 pub mod chat;
 pub mod billing;
 pub mod services;
+pub mod soundcloud;
 pub mod study;
 pub mod days;
 pub mod downloads;
@@ -415,6 +416,7 @@ pub static ALL: crate::lang::Table<Info> = crate::lang::table!(label, [
     info("roadmap", label("Lộ trình học", "Study roadmap"), Group::Work, "f-task-list-square-ltr", label("Các bước cần học và đã xong bao nhiêu", "Study steps and progress")),
     info("expenses", label("Chi tiêu", "Spending"), Group::Work, "k-coin-multiple", label("Tháng này đã chi bao nhiêu", "What you spent this month")),
     info("week", label("Lịch tuần", "Week plan"), Group::Time, "k-calendar", label("Việc trong từng ngày của tuần", "Plans for each day of the week")),
+    info("soundcloud", "SoundCloud", Group::Online, "m-sub-soundcloud", label("Mở, tìm bài và lưu playlist", "Open, search and keep playlists")),
     info("todos", label("Việc cần làm", "To-do"), Group::Work, "f-task-list-square-ltr", label("Việc chưa xong", "Open tasks")).page(Page::Todos),
     info("teleprompter", label("Nhắc lời", "Teleprompter"), Group::Work, "k-document-text", label("Cuộn kịch bản dưới webcam", "Scroll a script below the camera")),
     info("notes", label("Ghi chú", "Notes"), Group::Work, "k-document-text", label("Vài dòng để đó, bấm vào là chép", "Click a note to copy it")),
@@ -576,6 +578,7 @@ pub enum Do {
     Machine(machine::Do),
     Online(online::Do),
     Quote(quote::Do),
+    SoundCloud(soundcloud::Do),
     Study(study::Do),
     Time(time::Do),
     Tools(tools::Do),
@@ -599,6 +602,8 @@ pub struct Kept {
     pub time: time::Kept,
     pub tools: tools::Kept,
     pub study: study::Kept,
+    /// Link SoundCloud đã lưu.
+    pub soundcloud: Vec<String>,
 }
 
 // ---- Nối vào `App` ----
@@ -623,6 +628,7 @@ impl App {
             .or_else(|| days::face(self, id))
             .or_else(|| tools::face(self, id))
             .or_else(|| study::face(self, id))
+            .or_else(|| soundcloud::face(self, id))
             .or_else(|| self.page_face(id))
     }
 
@@ -721,6 +727,7 @@ impl App {
             Do::Machine(d) => machine::act(self, now, d, fx),
             Do::Online(d) => online::act(self, now, d, fx),
             Do::Quote(d) => quote::act(self, now, d, fx),
+            Do::SoundCloud(d) => soundcloud::act(self, d, fx),
             Do::Study(d) => study::act(self, d, fx),
             Do::Time(d) => time::act(self, now, d, fx),
             Do::Tools(d) => tools::act(self, now, d, fx),
