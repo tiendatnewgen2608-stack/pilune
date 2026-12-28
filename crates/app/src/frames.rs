@@ -354,15 +354,27 @@ pub fn pill(cx: &Cx, screen_w: f32) -> Vec<Frame<Action>> {
 fn side_music(cx: &Cx) -> Option<Frame<Action>> {
     let mut content = view::side_music(cx)?;
     let size = layout(cx.ink, &content, view::SIDE_W, f32::INFINITY).rect;
-    let rect = RectF { x: 6.0, y: ((cx.screen_h() - size.h) * 0.5).round(), w: size.w, h: size.h };
-    let _ = lift(&mut content);
+    let shown = cx.app.side_peek == Some(cx.monitor);
+    // Sát mép trái, để chuột đang chạm vạch vẫn nằm trong thanh khi nó trượt ra.
+    let (w, h) = if shown { (size.w, size.h) } else { SIDE_TUCKED };
+    let rect = RectF { x: 0.0, y: ((cx.screen_h() - h) * 0.5).round(), w, h };
+    if shown {
+        let _ = lift(&mut content);
+    } else {
+        content = row([]).size(w, h).button(t!("Hiện thanh nhạc", "Show music bar"), Action::SideHover(true));
+    }
     let fill = glass_fill(cx, Fill::Color(cx.theme().surface.notch));
+    let r = if shown { w * 0.5 } else { w * 0.7 };
     let mut f = frame(Key::of("side-music"), rect, content);
-    (f.fill, f.radius, f.shadow) = (fill, [size.w * 0.5; 4], bar_shadow(cx));
-    let off = RectF { x: -size.w - 8.0, ..rect };
+    (f.fill, f.radius, f.shadow) = (fill, [0.0, r, r, 0.0], bar_shadow(cx));
+    let off = RectF { x: -w - 8.0, ..rect };
     (f.from, f.into) = (Some(off), Some(off));
+    (f.enter, f.leave) = (Some(Action::SideHover(true)), Some(Action::SideHover(false)));
     Some(f)
 }
+
+/// Vạch còn lại ở mép trái khi thanh nhạc đã thu vào.
+const SIDE_TUCKED: (f32, f32) = (6.0, 120.0);
 
 fn pill_only(cx: &Cx, screen_w: f32) -> Vec<Frame<Action>> {
     if cx.apart() && matches!(open_place(cx), Some(Place::Start)) {

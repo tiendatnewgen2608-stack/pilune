@@ -497,6 +497,7 @@ impl App {
             focus_question: None,
             monitors: Vec::new(),
             monitor_keys: Vec::new(),
+            side_peek: None,
             themes: Vec::new(),
             custom_themes: Vec::new(),
             theme_undo: None,
