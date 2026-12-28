@@ -641,7 +641,7 @@ fn token_block(cx: &Cx, t: Tokens) -> [Node<Action>; 3] {
     ]
 }
 
-fn token_heading(c: &Clock, from: Unix) -> String {
+pub(super) fn token_heading(c: &Clock, from: Unix) -> String {
     if from <= 0 || c.year == 0 {
         return t!("Token Claude hôm nay", "Claude tokens today").into();
     }
@@ -656,7 +656,7 @@ fn token_heading(c: &Clock, from: Unix) -> String {
     }
 }
 
-fn token_count(n: u64) -> String {
+pub(super) fn token_count(n: u64) -> String {
     if n >= 999_950_000 {
         tf!("{} tỉ", "{}B", decimal(n as f64 / 1e9))
     } else if n >= 999_500 {

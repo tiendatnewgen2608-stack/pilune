@@ -1884,6 +1884,13 @@ mod tests {
     }
 
     #[test]
+    fn opening_about_reads_claude_tokens() {
+        let mut app = app();
+        let fx = run(&mut app, Do::Open(Tab::About));
+        assert!(fx.iter().any(|e| matches!(e, Effect::Look(look) if look.tokens)));
+    }
+
+    #[test]
     fn a_calendar_address_is_a_secret_and_never_reaches_the_config() {
         let mut app = app();
         run(&mut app, Do::Open(Tab::Clock));

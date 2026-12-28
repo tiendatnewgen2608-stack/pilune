@@ -4131,6 +4131,26 @@ fn update_row(app: &pilune_core::app::App) -> N {
     setting(t!("Bản mới", "Updates"), &app.update.text(), right)
 }
 
+/// Token Claude Code đã dùng hôm nay trên máy này.
+fn token_group(cx: &Cx) -> N {
+    let count = |n: u64| text(super::cards::token_count(n), 14.0, 600);
+    let rows = match cx.app.coding.tokens {
+        Some(t) => {
+            let title = super::cards::token_heading(&cx.app.clock, t.from);
+            vec![
+                setting(&title, t!("Đã dùng", "Used"), count(t.used)),
+                setting(t!("Đọc từ bộ đệm", "Cached"), "", count(t.cached)),
+            ]
+        }
+        None => vec![setting(
+            t!("Token Claude hôm nay", "Claude tokens today"),
+            t!("Chưa có dữ liệu. Chỉ đếm Claude Code chạy trên máy này", "No data yet. Only Claude Code on this PC is counted"),
+            blank(Len::Px(1.0), 1.0),
+        )],
+    };
+    group("", rows)
+}
+
 fn about(cx: &Cx, s: &Settings) -> Vec<N> {
     let app = cx.app;
     let mut transfer = vec![
@@ -4173,6 +4193,7 @@ fn about(cx: &Cx, s: &Settings) -> Vec<N> {
                 ),
             ],
         ),
+        token_group(cx),
         group(t!("Mang cấu hình sang máy khác", "Transfer settings"), transfer),
         group(
             "",
