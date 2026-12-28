@@ -19,7 +19,7 @@ pub fn changed(tab: Tab, cfg: &Config) -> Vec<Field> {
     }
     match tab {
         Tab::Bar => check! { bar { left, right, hidden_clusters, position, other_screens, desktop_corner, gap, shadow, hidden_screens, apps_per_screen, notices_on,
-                fullscreen, auto_hide, reveal_delay, slide, wheel, double_click, middle_click, height, icon_size, hidden_status } machine { show } quota { show } },
+                fullscreen, auto_hide, reveal_delay, slide, wheel, double_click, middle_click, height, icon_size, icon_gap, hidden_status } machine { show } quota { show } },
         Tab::Look => check! {
             appearance { language, size, font_weight, motion, motion_speed, glass, theme, material, background_top,
                 background_bottom, corners, thin_border, glass_blur, glass_tint, glass_saturation }

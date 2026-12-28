@@ -79,6 +79,8 @@ pub struct BarConfig {
     pub middle_click: BlankAction,
     pub height: u8,
     pub icon_size: u8,
+    /// Khoảng trống giữa hai biểu tượng ứng dụng, tính bằng px.
+    pub icon_gap: u8,
     pub hidden_status: Vec<String>,
     /// Bên trái pill, từ trái sang phải. `wallpaper` luôn nằm ở góc.
     pub left: Vec<String>,
@@ -186,6 +188,7 @@ impl Default for BarConfig {
             middle_click: BlankAction::None,
             height: 34,
             icon_size: 22,
+            icon_gap: 9,
             hidden_status: vec![],
             left: list(&["apps"]),
             right: vec![],
@@ -1389,6 +1392,8 @@ middle_click = \"none\"
 height = 34
 # App icon size. It shrinks when the bar is too low.
 icon_size = 22
+# Space around each app icon, in px (4 to 24).
+icon_gap = 9
 # Icons hidden from the status cluster.
 hidden_status = []
 # Clusters on each side of the pill, left to right. The status cluster sits in the right corner by default.
@@ -1714,6 +1719,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
     }
     cfg.bar.height = cfg.bar.height.clamp(30, 50);
     cfg.bar.icon_size = cfg.bar.icon_size.clamp(16, 32);
+    cfg.bar.icon_gap = cfg.bar.icon_gap.clamp(4, 24);
     cfg.bar.reveal_delay = cfg.bar.reveal_delay.min(5000);
     cfg.bar.slide = cfg.bar.slide.min(300);
     cfg.pill.pages.truncate(MAX_PAGES - 1);

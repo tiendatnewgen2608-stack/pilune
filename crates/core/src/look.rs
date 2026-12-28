@@ -173,10 +173,10 @@ impl GlassTune {
         4.0 + v * 26.0
     }
 
-    /// Độ đục lớp phủ màu trên kính mờ (`0.36..=0.76`, mặc định 65 cho đúng `0.62`).
+    /// Độ đục lớp phủ màu trên kính mờ (`0.0..=0.76`, mặc định 65 cho đúng `0.62`). Kéo về 0 là trong suốt.
     pub fn wash_alpha(self) -> f32 {
         let v = f32::from(self.opacity.min(100)) / 100.0;
-        0.36 + v * 0.40
+        if v < 0.65 { v / 0.65 * 0.62 } else { 0.62 + (v - 0.65) * 0.40 }
     }
 
     /// Hệ số nhân độ bão hoà màu phủ trên kính (`0.0..=2.0`, `50` giữ nguyên).

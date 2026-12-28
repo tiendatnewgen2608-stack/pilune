@@ -2199,6 +2199,7 @@ fn bar_style(cx: &Cx, s: &Settings) -> Vec<N> {
     let hide_mode = |label, value, key| (label, bar.auto_hide == value, choose("bar", "auto_hide", key));
     let slide_speed = |label, v| (label, bar.slide == v, put("bar", "slide", Value::Int(i64::from(v))));
     let show_delay = |label, v| (label, bar.reveal_delay == v, put("bar", "reveal_delay", Value::Int(v as i64)));
+    let icon_gap = |label, v: u8| (label, bar.icon_gap == v, put("bar", "icon_gap", Value::Int(i64::from(v))));
     let status_icons = settings::STATUS_ICONS
         .into_iter()
         .map(|(id, name)| setting(name, "", onoff(cx, name, bar.shows(id), act(Do::StatusIcon(id)))))
@@ -2214,6 +2215,11 @@ fn bar_style(cx: &Cx, s: &Settings) -> Vec<N> {
                 ),
                 size_slider(cx, true, t!("Chiều cao thanh", "Bar height"), 30, 50),
                 size_slider(cx, false, t!("Cỡ biểu tượng ứng dụng", "App icon size"), 16, 32),
+                setting(
+                    t!("Khoảng cách biểu tượng", "Icon spacing"),
+                    "",
+                    segments(cx, t!("Khoảng cách", "Spacing"), &[icon_gap(t!("Sát", "Tight"), 4), icon_gap(t!("Vừa", "Normal"), 9), icon_gap(t!("Rộng", "Wide"), 16)]),
+                ),
             ],
         ),
         group(

@@ -576,7 +576,8 @@ fn indicator_pad(cx: &Cx) -> f32 {
 }
 
 fn slot_width(cx: &Cx) -> f32 {
-    (cx.app.bar_icon() + 9.).max(28.)
+    let gap = f32::from(cx.app.config.bar.icon_gap);
+    (cx.app.bar_icon() + gap).max(19. + gap)
 }
 
 pub(crate) fn dock_height(cx: &Cx) -> f32 {
