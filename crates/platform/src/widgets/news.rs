@@ -1,7 +1,7 @@
 //! Nguồn tin tức RSS 2.0 và Atom với bộ tách XML gọn nhẹ tự viết.
 
 use pilune_core::{t, tf};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -637,8 +637,21 @@ pub fn merge_items(lists: Vec<Vec<NewsItem>>) -> Vec<NewsItem> {
         }
     }
     all.sort_by_key(|a| std::cmp::Reverse(a.published));
-    all.truncate(8);
-    all
+    // Lấy luân phiên từng báo (theo tên miền), để báo đăng dày không chiếm hết 8 chỗ.
+    let mut taken: HashMap<String, usize> = HashMap::new();
+    let mut turns: Vec<(usize, NewsItem)> = all
+        .into_iter()
+        .map(|item| {
+            let outlet = http::parse_url(&item.url).map(|u| u.host).unwrap_or_else(|_| item.source.clone());
+            let turn = taken.entry(outlet.trim_start_matches("www.").to_string()).or_default();
+            *turn += 1;
+            (*turn, item)
+        })
+        .collect();
+    turns.sort_by_key(|(turn, _)| *turn);
+    let mut picked: Vec<NewsItem> = turns.into_iter().take(8).map(|(_, item)| item).collect();
+    picked.sort_by_key(|a| std::cmp::Reverse(a.published));
+    picked
 }
 
 // ---- Đọc ngày RFC 2822 và ISO 8601 ----
@@ -844,6 +857,21 @@ mod tests {
         assert_eq!(merged.len(), 8);
         assert_eq!(merged[0].title, "Bản vá async & nhanh hơn");
         assert!(merged.windows(2).all(|w| w[0].published >= w[1].published));
+    }
+
+    #[test]
+    fn a_busy_outlet_does_not_crowd_out_the_others() {
+        let item = |host: &str, i: i64, at: i64| NewsItem {
+            title: format!("{host} {i}"),
+            url: format!("https://{host}/{i}"),
+            source: host.into(),
+            published: at,
+        };
+        let busy = (0..10).map(|i| item("busy.test", i, 2_000 + i)).collect();
+        let quiet = (0..3).map(|i| item("quiet.test", i, 1_000 + i)).collect();
+        let merged = merge_items(vec![busy, quiet]);
+        assert_eq!(merged.len(), 8);
+        assert_eq!(merged.iter().filter(|n| n.source == "quiet.test").count(), 3);
     }
 
     #[test]
