@@ -1,4 +1,4 @@
-//! Lộ trình học, chi tiêu trong tháng và lịch một tuần. Chỉ lưu trên máy.
+//! Lộ trình học, chi tiêu trong tháng, lịch một tuần và thẻ từ vựng. Chỉ lưu trên máy.
 
 use serde::{Deserialize, Serialize};
 
@@ -11,6 +11,9 @@ pub const MAX_STEPS: usize = 100;
 pub const MAX_SPENDS: usize = 2_000;
 pub const MAX_PLANS: usize = 200;
 const MAX_CHARS: usize = 200;
+pub const MAX_WORDS: usize = 2_000;
+/// Số ngày chờ sau mỗi lần nhớ đúng liên tiếp.
+const GAPS: [i64; 5] = [1, 3, 7, 14, 30];
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -37,7 +40,20 @@ pub struct Plan {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct Word {
+    pub term: String,
+    pub meaning: String,
+    pub topic: String,
+    /// Số lần nhớ đúng liên tiếp.
+    pub level: u8,
+    /// Ngày cần ôn lại.
+    pub due: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Kept {
+    pub words: Vec<Word>,
     pub steps: Vec<Step>,
     pub spends: Vec<Spend>,
     /// Ngân sách mỗi tháng, 0 là chưa đặt.
@@ -49,6 +65,10 @@ pub struct Kept {
 pub struct State {
     /// Ngày đang chọn để thêm lịch, `None` là hôm nay.
     pub picked: Option<i64>,
+    /// Thẻ từ đang lật xem nghĩa.
+    pub flipped: bool,
+    /// Chủ đề đang ôn, `None` là tất cả.
+    pub topic: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -62,6 +82,12 @@ pub enum Do {
     DayPick(i64),
     PlanAdd(String),
     PlanRemove(usize),
+    WordAdd(String),
+    WordFlip,
+    /// Đã nhớ hay chưa.
+    WordMark(usize, bool),
+    WordRemove(usize),
+    WordTopic(Option<String>),
 }
 
 /// Đọc số tiền kiểu `45k`, `1,5tr`, `20.000`.
@@ -192,6 +218,44 @@ pub(crate) fn act(app: &mut App, what: Do, fx: &mut Vec<Effect>) {
             }
             ok
         }
+        Do::WordAdd(raw) => match parse_word(&raw, now) {
+            Some(word) if kept.words.len() < MAX_WORDS => {
+                // Gõ lại từ đã có thì sửa nghĩa, không thêm bản thứ hai.
+                kept.words.retain(|w| w.term.to_lowercase() != word.term.to_lowercase());
+                kept.words.push(word);
+                true
+            }
+            _ => false,
+        },
+        Do::WordFlip => {
+            app.widgets.study.flipped = !app.widgets.study.flipped;
+            false
+        }
+        Do::WordMark(i, known) => {
+            app.widgets.study.flipped = false;
+            let ok = i < kept.words.len();
+            if ok {
+                let mut word = kept.words.remove(i);
+                word.due = if known { now + GAPS[usize::from(word.level).min(GAPS.len() - 1)] } else { now };
+                word.level = if known { word.level.saturating_add(1) } else { 0 };
+                // Đưa xuống cuối để từ chưa nhớ không hiện lại ngay.
+                kept.words.push(word);
+            }
+            ok
+        }
+        Do::WordRemove(i) => {
+            app.widgets.study.flipped = false;
+            let ok = i < kept.words.len();
+            if ok {
+                kept.words.remove(i);
+            }
+            ok
+        }
+        Do::WordTopic(topic) => {
+            app.widgets.study.topic = topic;
+            app.widgets.study.flipped = false;
+            false
+        }
         Do::PlanRemove(i) => {
             let ok = i < kept.plans.len();
             if ok {
@@ -211,6 +275,7 @@ pub fn face(app: &App, id: &str) -> Option<Face> {
         "roadmap" => Some(roadmap(app)),
         "expenses" => Some(expenses(app)),
         "week" => Some(week(app)),
+        "vocab" => Some(vocab(app)),
         _ => None,
     }
 }
@@ -230,6 +295,82 @@ fn budget_set(s: String) -> Action {
 }
 fn plan_add(s: String) -> Action {
     action(Do::PlanAdd(s))
+}
+
+fn word_add(s: String) -> Action {
+    action(Do::WordAdd(s))
+}
+
+/// Đọc `resilient = kiên cường #tính cách`; chủ đề không bắt buộc.
+fn parse_word(raw: &str, today: i64) -> Option<Word> {
+    let (term, rest) = raw.split_once(['=', ':'])?;
+    let (meaning, topic) = rest.split_once('#').unwrap_or((rest, ""));
+    let (term, meaning) = (clean(term), clean(meaning));
+    (!term.is_empty() && !meaning.is_empty()).then(|| Word { term, meaning, topic: clean(topic), level: 0, due: today })
+}
+
+fn vocab(app: &App) -> Face {
+    let now = today(app);
+    let words = &app.saved.widgets.study.words;
+    let due = words.iter().filter(|w| w.due <= now).count();
+    let chip = if due == 0 { vec![] } else { vec![Bit::Number(due.to_string())] };
+    let mut card = vec![Block::Field(Field {
+        hint: crate::t!("từ = nghĩa #chủ đề, rồi Enter", "word = meaning #topic, then Enter").into(),
+        make: word_add,
+    })];
+
+    let mut topics: Vec<&str> = words.iter().map(|w| w.topic.as_str()).filter(|t| !t.is_empty()).collect();
+    topics.sort_unstable();
+    topics.dedup();
+    let topic = app.widgets.study.topic.as_deref().filter(|t| topics.contains(t));
+    if !topics.is_empty() {
+        let all = Choice { label: crate::t!("Tất cả", "All").into(), on: topic.is_none(), action: action(Do::WordTopic(None)) };
+        let rest = topics.iter().map(|&t| Choice {
+            label: t.into(),
+            on: topic == Some(t),
+            action: action(Do::WordTopic(Some(t.into()))),
+        });
+        card.push(Block::Choices(std::iter::once(all).chain(rest).collect()));
+    }
+
+    let mine = |w: &Word| topic.is_none_or(|t| w.topic == t);
+    match words.iter().enumerate().find(|(_, w)| w.due <= now && mine(w)) {
+        Some((i, w)) => {
+            let flipped = app.widgets.study.flipped;
+            let back = if flipped { w.meaning.clone() } else { crate::t!("Nhớ nghĩa chưa?", "Know it?").into() };
+            card.push(Block::Hero(Hero::new(w.term.clone(), back)));
+            card.push(Block::Buttons(if flipped {
+                vec![
+                    Button { label: crate::t!("Nhớ", "Got it").into(), action: action(Do::WordMark(i, true)), main: true },
+                    Button { label: crate::t!("Quên", "Again").into(), action: action(Do::WordMark(i, false)), main: false },
+                ]
+            } else {
+                vec![Button { label: crate::t!("Lật thẻ", "Flip").into(), action: action(Do::WordFlip), main: true }]
+            }));
+        }
+        None => card.push(Block::Note(if words.is_empty() {
+            crate::t!("Chưa có từ nào. Thêm từ đầu tiên ở ô trên.", "No words yet. Add one above.").into()
+        } else {
+            crate::t!("Hôm nay ôn xong rồi.", "All done for today.").into()
+        })),
+    }
+
+    let lines: Vec<Line> = words
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, w)| mine(w))
+        .take(20)
+        // Từ đang tới hạn thì giấu nghĩa, không thì lật thẻ vô ích.
+        .map(|(i, w)| {
+            let meaning = if w.due <= now { String::new() } else { w.meaning.clone() };
+            Line::new(w.term.clone(), "").under(meaning).end(End::Remove(action(Do::WordRemove(i))))
+        })
+        .collect();
+    if !lines.is_empty() {
+        card.push(Block::Lines(lines));
+    }
+    Face { chip, card }
 }
 
 fn roadmap(app: &App) -> Face {
@@ -378,6 +519,21 @@ mod tests {
         for bad in ["", "abc", "0", "-5k", "k"] {
             assert_eq!(money(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn words_are_reviewed_and_come_back_later() {
+        let mut app = app();
+        run(&mut app, Do::WordAdd("resilient = kiên cường #IELTS".into()));
+        run(&mut app, Do::WordAdd("thiếu nghĩa".into()));
+        assert_eq!(app.saved.widgets.study.words.len(), 1);
+        assert_eq!(app.saved.widgets.study.words[0].topic, "IELTS");
+        assert_eq!(app.face("vocab").unwrap().chip, vec![Bit::Number("1".into())]);
+
+        run(&mut app, Do::WordFlip);
+        run(&mut app, Do::WordMark(0, true));
+        assert_eq!(app.saved.widgets.study.words[0].due, day_number(2026, 12, 29));
+        assert_eq!(app.face("vocab").unwrap().chip, vec![]);
     }
 
     #[test]

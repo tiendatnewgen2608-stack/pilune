@@ -416,6 +416,7 @@ pub static ALL: crate::lang::Table<Info> = crate::lang::table!(label, [
     info("roadmap", label("Lộ trình học", "Study roadmap"), Group::Work, "f-task-list-square-ltr", label("Các bước cần học và đã xong bao nhiêu", "Study steps and progress")),
     info("expenses", label("Chi tiêu", "Spending"), Group::Work, "k-coin-multiple", label("Tháng này đã chi bao nhiêu", "What you spent this month")),
     info("week", label("Lịch tuần", "Week plan"), Group::Time, "k-calendar", label("Việc trong từng ngày của tuần", "Plans for each day of the week")),
+    info("vocab", label("Từ vựng", "Vocabulary"), Group::Work, "k-document-text", label("Thẻ lật, chia chủ đề, mỗi ngày ôn lại", "Flashcards by topic with daily review")),
     info("soundcloud", "SoundCloud", Group::Online, "m-sub-soundcloud", label("Mở, tìm bài và lưu playlist", "Open, search and keep playlists")),
     info("todos", label("Việc cần làm", "To-do"), Group::Work, "f-task-list-square-ltr", label("Việc chưa xong", "Open tasks")).page(Page::Todos),
     info("teleprompter", label("Nhắc lời", "Teleprompter"), Group::Work, "k-document-text", label("Cuộn kịch bản dưới webcam", "Scroll a script below the camera")),
