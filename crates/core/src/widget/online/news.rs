@@ -39,12 +39,13 @@ pub fn face(app: &App) -> Face {
 
     if rep.items.is_empty() {
         return Face {
-            chip: vec![Bit::Text(crate::t!("Chưa có tin", "No news").into(), Tone::Muted)],
+            chip: vec![],
             card: vec![Block::Note(crate::t!("Không có tin nào từ các nguồn đã chọn.", "No news from selected feeds").into())],
         };
     }
 
-    let chip = vec![Bit::Text(rep.items[0].title.clone(), Tone::Plain)];
+    // Không đặt tiêu đề lên thanh, nó làm ô tin rộng gấp mấy lần các ô khác.
+    let chip = vec![];
     let now = app.unix();
     let lines = rep
         .items
@@ -81,7 +82,7 @@ mod tests {
     use crate::data::{Clock, Saved};
     use crate::msg::{Action, Event, Msg};
     use crate::widget::online::{self, NewsItem, NewsReport};
-    use crate::widget::{Bit, Block, Data};
+    use crate::widget::{Block, Data};
 
     #[test]
     fn only_http_and_https_urls_are_clickable() {
@@ -112,7 +113,7 @@ mod tests {
         app.on(1, Msg::Event(Event::Widget(Data::Online(online::Data::News(Some(rep), None)))));
 
         let f = face(&app);
-        assert!(f.chip.iter().any(|b| matches!(b, Bit::Text(t, _) if t == "Tiêu đề mới nhất")));
+        assert!(f.chip.is_empty());
         let Some(Block::Lines(lines)) = f.card.iter().find(|b| matches!(b, Block::Lines(_))) else {
             panic!("thiếu danh sách tin");
         };
