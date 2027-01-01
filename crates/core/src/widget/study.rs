@@ -1,9 +1,9 @@
-//! Lộ trình học, chi tiêu trong tháng, lịch một tuần và thẻ từ vựng. Chỉ lưu trên máy.
+//! Lộ trình học, chi tiêu trong tháng, lịch một tuần, thẻ từ vựng và nhật ký thói quen. Chỉ lưu trên máy.
 
 use serde::{Deserialize, Serialize};
 
 use super::time::{date_of, day_number, weekday_of};
-use super::{Bit, Block, Button, Choice, Do as WidgetDo, End, Face, Field, Hero, Line, Tone, Track};
+use super::{Bit, Block, Button, Chart, Choice, Do as WidgetDo, End, Face, Field, Hero, Line, Tone, Track};
 use crate::app::App;
 use crate::msg::{Action, Effect};
 
@@ -12,6 +12,10 @@ pub const MAX_SPENDS: usize = 2_000;
 pub const MAX_PLANS: usize = 200;
 const MAX_CHARS: usize = 200;
 pub const MAX_WORDS: usize = 2_000;
+pub const MAX_HABITS: usize = 12;
+pub const MAX_ENTRIES: usize = 1_000;
+/// Số ngày giữ lại dấu tích thói quen, đủ cho biểu đồ 12 tuần.
+const HISTORY: i64 = 84;
 /// Số ngày chờ sau mỗi lần nhớ đúng liên tiếp.
 const GAPS: [i64; 5] = [1, 3, 7, 14, 30];
 
@@ -40,6 +44,14 @@ pub struct Plan {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct Habit {
+    pub name: String,
+    /// Những ngày đã làm.
+    pub days: Vec<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Word {
     pub term: String,
     pub meaning: String,
@@ -53,6 +65,9 @@ pub struct Word {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Kept {
+    pub habits: Vec<Habit>,
+    /// Nhật ký, mới nhất ở đầu.
+    pub diary: Vec<Plan>,
     pub words: Vec<Word>,
     pub steps: Vec<Step>,
     pub spends: Vec<Spend>,
@@ -88,6 +103,11 @@ pub enum Do {
     WordMark(usize, bool),
     WordRemove(usize),
     WordTopic(Option<String>),
+    HabitAdd(String),
+    HabitToggle(usize),
+    HabitRemove(usize),
+    DiaryAdd(String),
+    DiaryRemove(usize),
 }
 
 /// Đọc số tiền kiểu `45k`, `1,5tr`, `20.000`.
@@ -256,6 +276,50 @@ pub(crate) fn act(app: &mut App, what: Do, fx: &mut Vec<Effect>) {
             app.widgets.study.flipped = false;
             false
         }
+        Do::HabitAdd(raw) => {
+            let name = clean(&raw);
+            let ok = !name.is_empty() && kept.habits.len() < MAX_HABITS && kept.habits.iter().all(|h| h.name != name);
+            if ok {
+                kept.habits.push(Habit { name, days: Vec::new() });
+            }
+            ok
+        }
+        Do::HabitToggle(i) => kept
+            .habits
+            .get_mut(i)
+            .map(|h| {
+                h.days.retain(|&d| d > now - HISTORY);
+                match h.days.iter().position(|&d| d == now) {
+                    Some(at) => {
+                        h.days.remove(at);
+                    }
+                    None => h.days.push(now),
+                }
+            })
+            .is_some(),
+        Do::HabitRemove(i) => {
+            let ok = i < kept.habits.len();
+            if ok {
+                kept.habits.remove(i);
+            }
+            ok
+        }
+        Do::DiaryAdd(raw) => {
+            let text = clean(&raw);
+            let ok = !text.is_empty();
+            if ok {
+                kept.diary.insert(0, Plan { day: now, text });
+                kept.diary.truncate(MAX_ENTRIES);
+            }
+            ok
+        }
+        Do::DiaryRemove(i) => {
+            let ok = i < kept.diary.len();
+            if ok {
+                kept.diary.remove(i);
+            }
+            ok
+        }
         Do::PlanRemove(i) => {
             let ok = i < kept.plans.len();
             if ok {
@@ -276,6 +340,7 @@ pub fn face(app: &App, id: &str) -> Option<Face> {
         "expenses" => Some(expenses(app)),
         "week" => Some(week(app)),
         "vocab" => Some(vocab(app)),
+        "journal" => Some(journal(app)),
         _ => None,
     }
 }
@@ -295,6 +360,82 @@ fn budget_set(s: String) -> Action {
 }
 fn plan_add(s: String) -> Action {
     action(Do::PlanAdd(s))
+}
+
+fn habit_add(s: String) -> Action {
+    action(Do::HabitAdd(s))
+}
+fn diary_add(s: String) -> Action {
+    action(Do::DiaryAdd(s))
+}
+
+fn journal(app: &App) -> Face {
+    let now = today(app);
+    let habits = &app.saved.widgets.study.habits;
+    let done_on = |day: i64| habits.iter().filter(|h| h.days.contains(&day)).count();
+    let chip = if habits.is_empty() { vec![] } else { vec![Bit::Number(format!("{}/{}", done_on(now), habits.len()))] };
+
+    let mut card = Vec::new();
+    if !habits.is_empty() {
+        let lines = habits.iter().enumerate().map(|(i, h)| {
+            let done = h.days.contains(&now);
+            // Hôm nay chưa tích thì chuỗi tính đến hôm qua, chưa coi là đứt.
+            let from = if done { now } else { now - 1 };
+            let streak = (0..HISTORY).take_while(|&k| h.days.contains(&(from - k))).count();
+            let sub = if streak > 1 { crate::tf!("{} ngày liền", "{} days in a row", streak) } else { String::new() };
+            let mut line = Line::new(h.name.clone(), "").under(sub).end(End::Check(done, action(Do::HabitToggle(i))));
+            line.dim = done;
+            line
+        });
+        card.push(Block::Lines(lines.collect()));
+        // 14 ngày gần nhất, cũ nhất trước.
+        let days: Vec<i64> = (now - 13..=now).collect();
+        card.push(Block::Section(crate::t!("Số việc xong, 14 ngày", "Done per day, 14 days").into()));
+        card.push(Block::Chart(Chart {
+            points: days.iter().map(|&d| done_on(d) as f32).collect(),
+            bars: true,
+            labels: days.iter().map(|&d| date_of(d).2.to_string()).collect(),
+            picked: Some(days.len() - 1),
+            actions: None,
+        }));
+        card.push(Block::Section(crate::t!("12 tuần", "12 weeks").into()));
+        card.push(Block::Heat((now - HISTORY + 1..=now).map(|d| done_on(d) as u32).collect()));
+    }
+    card.push(Block::Field(Field {
+        hint: crate::t!("Thêm thói quen, ví dụ: Đọc sách", "Add a habit, e.g. Read a book").into(),
+        make: habit_add,
+    }));
+
+    card.push(Block::Section(crate::t!("Nhật ký", "Journal").into()));
+    card.push(Block::Field(Field {
+        hint: crate::t!("Hôm nay bạn đã làm gì?", "What did you do today?").into(),
+        make: diary_add,
+    }));
+    let entries: Vec<Line> = app
+        .saved
+        .widgets
+        .study
+        .diary
+        .iter()
+        .enumerate()
+        .take(10)
+        .map(|(i, e)| Line::new(e.text.clone(), "").under(date_label(e.day)).end(End::Remove(action(Do::DiaryRemove(i)))))
+        .collect();
+    if !entries.is_empty() {
+        card.push(Block::Lines(entries));
+    }
+    // Ô chọn xoá thói quen để riêng, vì ô tròn đã chiếm chỗ cuối dòng.
+    if !habits.is_empty() {
+        card.push(Block::Section(crate::t!("Bỏ thói quen", "Remove a habit").into()));
+        card.push(Block::Lines(
+            habits
+                .iter()
+                .enumerate()
+                .map(|(i, h)| Line::new(h.name.clone(), "").end(End::Remove(action(Do::HabitRemove(i)))))
+                .collect(),
+        ));
+    }
+    Face { chip, card }
 }
 
 fn word_add(s: String) -> Action {
@@ -534,6 +675,19 @@ mod tests {
         run(&mut app, Do::WordMark(0, true));
         assert_eq!(app.saved.widgets.study.words[0].due, day_number(2026, 12, 29));
         assert_eq!(app.face("vocab").unwrap().chip, vec![]);
+    }
+
+    #[test]
+    fn habits_are_ticked_per_day_and_diary_is_kept() {
+        let mut app = app();
+        run(&mut app, Do::HabitAdd("Đọc sách".into()));
+        run(&mut app, Do::HabitAdd("Đọc sách".into()));
+        run(&mut app, Do::HabitToggle(0));
+        assert_eq!(app.face("journal").unwrap().chip, vec![Bit::Number("1/1".into())]);
+        run(&mut app, Do::HabitToggle(0));
+        assert_eq!(app.face("journal").unwrap().chip, vec![Bit::Number("0/1".into())]);
+        run(&mut app, Do::DiaryAdd("Ôn CSDL".into()));
+        assert_eq!(app.saved.widgets.study.diary[0].day, day_number(2026, 12, 28));
     }
 
     #[test]
